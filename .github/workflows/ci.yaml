@@ -12,9 +12,9 @@ jobs:
       fail-fast: false
       matrix:
         os:
-          - macos-14
-          - ubuntu-22.04
-          - windows-2022
+          - macos-26
+          - ubuntu-26.04
+          - windows-2025
         # We want to ensure the repo works across OS's, but it's not worth blocking PRs on
         # all the builds, especially slow ones like Windows. We will fix-forward if an issue
         # comes up on main push. Also, use workaround from
@@ -22,9 +22,9 @@ jobs:
         run-all:
           - ${{ github.event_name != 'pull_request' && !startsWith(github.ref_name, 'release/') }}
         exclude:
-          - os: macos-14
+          - os: macos-26
             run-all: false
-          - os: windows-2022
+          - os: windows-2025
             run-all: false
 
     steps:
