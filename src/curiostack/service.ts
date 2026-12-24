@@ -4,7 +4,6 @@ import { SecretManagerSecretIamMember } from "@cdktn/provider-google/lib/secret-
 import type { SecretManagerSecretVersion } from "@cdktn/provider-google/lib/secret-manager-secret-version/index.js";
 import { ServiceAccount } from "@cdktn/provider-google/lib/service-account/index.js";
 import { ServiceAccountIamMember } from "@cdktn/provider-google/lib/service-account-iam-member/index.js";
-import { StorageBucketIamMember } from "@cdktn/provider-google/lib/storage-bucket-iam-member/index.js";
 import {
   GoogleCloudRunV2Service,
   type GoogleCloudRunV2ServiceTemplateContainersEnv,
@@ -43,9 +42,6 @@ export interface CurioStackServiceConfig {
     Pick<SecretManagerSecretVersion, "secret" | "version">
   >;
 
-  /** The image to use for OTel collector. */
-  otelCollectorImage?: string;
-
   scaling?: GoogleCloudRunV2ServiceTemplateScaling;
 
   /** The {@link CurioStack} to configure the service with. */
@@ -80,15 +76,21 @@ export class CurioStackService extends Construct {
 
     const project = config.curiostack.project;
 
-    new ProjectIamMember(this, "service-account-metrics", {
+    const metrics = new ProjectIamMember(this, "service-account-metrics", {
       project: project,
       role: "roles/monitoring.metricWriter",
       member: this.serviceAccount.member,
     });
 
-    new ProjectIamMember(this, "service-account-traces", {
+    const traces = new ProjectIamMember(this, "service-account-traces", {
       project: project,
       role: "roles/cloudtrace.agent",
+      member: this.serviceAccount.member,
+    });
+
+    const serviceUsage = new ProjectIamMember(this, "service-account-usage", {
+      project,
+      role: "roles/serviceusage.serviceUsageConsumer",
       member: this.serviceAccount.member,
     });
 
@@ -105,8 +107,13 @@ export class CurioStackService extends Construct {
       member: config.curiostack.githubEnvironmentIamMember,
     });
 
-    const dependsOn = config.dependsOn ?? [];
-    dependsOn.push(config.curiostack.runService);
+    const dependsOn = [
+      ...(config.dependsOn ?? []),
+      config.curiostack.runService,
+      metrics,
+      traces,
+      serviceUsage,
+    ];
 
     const env: GoogleCloudRunV2ServiceTemplateContainersEnv[] = [];
     env.push({
@@ -116,6 +123,10 @@ export class CurioStackService extends Construct {
     env.push({
       name: "GOOGLE_PROJECT",
       value: project,
+    });
+    env.push({
+      name: "OTEL_EXPORTER_OTLP_ENDPOINT",
+      value: "https://telemetry.googleapis.com",
     });
     env.push({
       name: "OTEL_METRICS_EXPORTER",
@@ -171,17 +182,6 @@ export class CurioStackService extends Construct {
       dependsOn.push(secretIam);
     }
 
-    const otelIam = new StorageBucketIamMember(this, "otel-bucket-reader", {
-      bucket: config.curiostack.otelBucket.name,
-      role: "roles/storage.objectViewer",
-      member: this.serviceAccount.member,
-    });
-    dependsOn.push(otelIam);
-
-    const otelCollectorImage =
-      config.otelCollectorImage ??
-      "otel/opentelemetry-collector-contrib:0.119.0";
-
     this.run = new GoogleCloudRunV2Service(this, "service", {
       name: config.name,
       location: config.curiostack.location,
@@ -224,36 +224,6 @@ export class CurioStackService extends Construct {
             ports: {
               name: !config.websockets ? "h2c" : "http1",
               containerPort: 8080,
-            },
-          },
-          {
-            image: otelCollectorImage,
-            name: "otel",
-            args: ["--config", "/otel/otel-config-default.yaml"],
-            resources: {
-              cpuIdle: true,
-              startupCpuBoost: true,
-              limits: {
-                cpu: "1000m",
-                memory: "256Mi",
-              },
-            },
-            volumeMounts: [
-              {
-                name: "otel",
-                mountPath: "/otel",
-              },
-            ],
-            // Startup time is relatively slow, we don't add a startup probe so
-            // the main container can serve requests as soon as it's ready.
-          },
-        ],
-        volumes: [
-          {
-            name: "otel",
-            gcs: {
-              bucket: config.curiostack.otelBucket.name,
-              readOnly: true,
             },
           },
         ],
