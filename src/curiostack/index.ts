@@ -1,15 +1,11 @@
-import path from "node:path";
-
 import { ArtifactRegistryRepository } from "@cdktn/provider-google/lib/artifact-registry-repository/index.js";
 import { ArtifactRegistryRepositoryIamMember } from "@cdktn/provider-google/lib/artifact-registry-repository-iam-member/index.js";
 import { IdentityPlatformConfig } from "@cdktn/provider-google/lib/identity-platform-config/index.js";
 import { ProjectIamCustomRole } from "@cdktn/provider-google/lib/project-iam-custom-role/index.js";
 import { ProjectIamMember } from "@cdktn/provider-google/lib/project-iam-member/index.js";
 import { ProjectService } from "@cdktn/provider-google/lib/project-service/index.js";
-import { StorageBucket } from "@cdktn/provider-google/lib/storage-bucket/index.js";
-import { StorageBucketObject } from "@cdktn/provider-google/lib/storage-bucket-object/index.js";
 import { DataGoogleIamWorkloadIdentityPool } from "@cdktn/provider-google-beta/lib/data-google-iam-workload-identity-pool/index.js";
-import { Fn, type TerraformProvider } from "cdktn";
+import type { TerraformProvider } from "cdktn";
 import { Construct } from "constructs";
 
 export * from "./hosting.js";
@@ -66,9 +62,6 @@ export class CurioStack extends Construct {
   /** The Cloud Run {@link ProjectService} for `dependsOn` of deployed cloud run services. */
   public readonly runService: ProjectService;
 
-  /** The bucket containing OTel configs. */
-  public readonly otelBucket: StorageBucket;
-
   /** The provisioned identity platform configuration. */
   public readonly identity: Identity;
 
@@ -88,7 +81,6 @@ export class CurioStack extends Construct {
     this.ghcrRepository = apps.ghcrRepository;
     this.githubEnvironmentIamMember = apps.githubEnvironmentIamMember;
     this.runService = apps.runService;
-    this.otelBucket = apps.otelBucket;
 
     this.identity = new Identity(this, config);
   }
@@ -99,7 +91,6 @@ class Apps extends Construct {
   public readonly ghcrRepository: ArtifactRegistryRepository;
   public readonly githubEnvironmentIamMember: string;
   public readonly runService: ProjectService;
-  public readonly otelBucket: StorageBucket;
 
   constructor(scope: Construct, config: CurioStackConfig) {
     super(scope, "apps");
@@ -122,6 +113,10 @@ class Apps extends Construct {
 
     new ProjectService(this, "service-monitoring", {
       service: "monitoring.googleapis.com",
+    });
+
+    new ProjectService(this, "service-telemetry", {
+      service: "telemetry.googleapis.com",
     });
 
     const deployerRole = new ProjectIamCustomRole(this, "cloudrun-deployer", {
@@ -201,19 +196,6 @@ class Apps extends Construct {
       location: this.ghcrRepository.location,
       role: "roles/artifactregistry.reader",
       member: this.githubEnvironmentIamMember,
-    });
-
-    this.otelBucket = new StorageBucket(this, "otel-bucket", {
-      name: `${config.project}-otel`,
-      location: config.location,
-    });
-
-    new StorageBucketObject(this, "otel-default-config", {
-      bucket: this.otelBucket.name,
-      name: "otel-config-default.yaml",
-      content: Fn.file(
-        path.join(__dirname, "otel", "otel-config-default.yaml"),
-      ),
     });
   }
 }
