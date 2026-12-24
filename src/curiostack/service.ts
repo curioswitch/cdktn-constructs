@@ -76,15 +76,9 @@ export class CurioStackService extends Construct {
 
     const project = config.curiostack.project;
 
-    const metrics = new ProjectIamMember(this, "service-account-metrics", {
-      project: project,
-      role: "roles/monitoring.metricWriter",
-      member: this.serviceAccount.member,
-    });
-
-    const traces = new ProjectIamMember(this, "service-account-traces", {
-      project: project,
-      role: "roles/cloudtrace.agent",
+    const telemetry = new ProjectIamMember(this, "service-account-telemetry", {
+      project,
+      role: "roles/telemetry.writer",
       member: this.serviceAccount.member,
     });
 
@@ -110,8 +104,7 @@ export class CurioStackService extends Construct {
     const dependsOn = [
       ...(config.dependsOn ?? []),
       config.curiostack.runService,
-      metrics,
-      traces,
+      telemetry,
       serviceUsage,
     ];
 
@@ -127,6 +120,10 @@ export class CurioStackService extends Construct {
     env.push({
       name: "OTEL_EXPORTER_OTLP_ENDPOINT",
       value: "https://telemetry.googleapis.com",
+    });
+    env.push({
+      name: "OTEL_LOGS_EXPORTER",
+      value: "otlp",
     });
     env.push({
       name: "OTEL_METRICS_EXPORTER",
