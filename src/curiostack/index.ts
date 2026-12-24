@@ -233,23 +233,25 @@ class Identity extends Construct {
       dependsOn: [service],
     });
 
-    // terraform-viewer account has Viewer role which cannot fetch firebase client secrets.
-    // It has access to the values through terraform state so there is no additional permission
-    // by providing access to the data in GCP when it refreshes.
-    const secretViewerRole = new ProjectIamCustomRole(
+    // Refreshing Firebase resources requires reading Auth client secrets and ruleset
+    // source. Both are in Terraform state, but roles/viewer omits these reads.
+    const firebaseViewerRole = new ProjectIamCustomRole(
       this,
       "firebaseauth-config-secret-viewer",
       {
         project: config.project,
         title: "Firebase Auth Config Secret Viewer",
         roleId: "firebaseauthConfigsSecretViewer",
-        permissions: ["firebaseauth.configs.getSecret"],
+        permissions: [
+          "firebaseauth.configs.getSecret",
+          "firebaserules.rulesets.get",
+        ],
       },
     );
 
     new ProjectIamMember(this, "terraform-viewer-firebase-secret", {
       project: config.project,
-      role: secretViewerRole.name,
+      role: firebaseViewerRole.name,
       member: `serviceAccount:${config.terraformViewerServiceAccountId ?? "terraform-viewer"}@${config.project}.iam.gserviceaccount.com`,
     });
   }
